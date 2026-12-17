@@ -1,0 +1,163 @@
+{
+  "info": {
+    "_postman_id": "a7f2b918-4f2c-41a6-9f63-91b7f2e3a101",
+    "name": "Sagar Londhe Portfolio - CV Management API",
+    "description": "Postman collection for testing public CV endpoints and protected Admin CV management endpoints.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "1. Upload New CV (Admin)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{ADMIN_TOKEN}}",
+            "type": "text"
+          }
+        ],
+        "body": {
+          "mode": "formdata",
+          "formdata": [
+            {
+              "key": "file",
+              "type": "file",
+              "src": ""
+            },
+            {
+              "key": "publish",
+              "value": "true",
+              "type": "text",
+              "description": "Set to true to publish immediately, or false to archive without publishing."
+            }
+          ]
+        },
+        "url": {
+          "raw": "{{BASE_URL}}/api/admin/cv/upload",
+          "host": ["{{BASE_URL}}"],
+          "path": ["api", "admin", "cv", "upload"]
+        },
+        "description": "Uploads a PDF CV following Sagar_MERN_Stack_CV_DD_MMM_YYYY.pdf."
+      },
+      "response": [
+        {
+          "name": "201 Created - Success",
+          "status": "Created",
+          "code": 201,
+          "body": "{\n  \"success\": true,\n  \"data\": {\n    \"id\": \"9c4b0b7d-2d1a-4f9e-8b3d-1f456c9a1234\",\n    \"filename\": \"Sagar_MERN_Stack_CV_16_Dec_2026.pdf\",\n    \"versionDate\": \"2026-12-16\",\n    \"uploadedAt\": \"2026-12-16T06:30:00.000Z\",\n    \"fileSize\": 68450,\n    \"storageProvider\": \"local\",\n    \"isPublished\": true\n  }\n}"
+        },
+        {
+          "name": "400 Bad Request - Invalid Filename",
+          "status": "Bad Request",
+          "code": 400,
+          "body": "{\n  \"success\": false,\n  \"error\": \"Filename must follow Sagar_MERN_Stack_CV_DD_MMM_YYYY.pdf (example: Sagar_MERN_Stack_CV_16_Dec_2026.pdf).\"\n}"
+        },
+        {
+          "name": "401 Unauthorized",
+          "status": "Unauthorized",
+          "code": 401,
+          "body": "{\n  \"success\": false,\n  \"error\": \"Invalid Bearer token.\"\n}"
+        },
+        {
+          "name": "409 Conflict - Duplicate CV",
+          "status": "Conflict",
+          "code": 409,
+          "body": "{\n  \"success\": false,\n  \"error\": \"A CV with filename 'Sagar_MERN_Stack_CV_16_Dec_2026.pdf' already exists.\"\n}"
+        }
+      ]
+    },
+    {
+      "name": "2. Get Latest Published CV Metadata (Public)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{BASE_URL}}/api/cv/latest",
+          "host": ["{{BASE_URL}}"],
+          "path": ["api", "cv", "latest"]
+        }
+      },
+      "response": [
+        {
+          "name": "200 OK - Latest Published CV",
+          "status": "OK",
+          "code": 200,
+          "body": "{\n  \"success\": true,\n  \"data\": {\n    \"filename\": \"Sagar_MERN_Stack_CV_16_Dec_2026.pdf\",\n    \"versionDate\": \"2026-12-16\",\n    \"uploadedAt\": \"2026-12-16T06:30:00.000Z\",\n    \"fileSize\": 68450,\n    \"downloadUrl\": \"/api/cv/download\",\n    \"source\": \"managed\"\n  }\n}"
+        },
+        {
+          "name": "404 Not Found - None Published",
+          "status": "Not Found",
+          "code": 404,
+          "body": "{\n  \"success\": false,\n  \"error\": \"No published CV is currently available.\"\n}"
+        }
+      ]
+    },
+    {
+      "name": "3. Download Published CV PDF (Public)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": {
+          "raw": "{{BASE_URL}}/api/cv/download",
+          "host": ["{{BASE_URL}}"],
+          "path": ["api", "cv", "download"]
+        }
+      }
+    },
+    {
+      "name": "4. Get CV Version History (Admin)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{ADMIN_TOKEN}}",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{BASE_URL}}/api/admin/cv/history",
+          "host": ["{{BASE_URL}}"],
+          "path": ["api", "admin", "cv", "history"]
+        }
+      }
+    },
+    {
+      "name": "5. Publish Specific CV Version (Admin)",
+      "request": {
+        "method": "PATCH",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{ADMIN_TOKEN}}",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{BASE_URL}}/api/admin/cv/{{CV_ID}}/publish",
+          "host": ["{{BASE_URL}}"],
+          "path": ["api", "admin", "cv", "{{CV_ID}}", "publish"]
+        }
+      }
+    },
+    {
+      "name": "6. Delete CV Version (Admin)",
+      "request": {
+        "method": "DELETE",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{ADMIN_TOKEN}}",
+            "type": "text"
+          }
+        ],
+        "url": {
+          "raw": "{{BASE_URL}}/api/admin/cv/{{CV_ID}}",
+          "host": ["{{BASE_URL}}"],
+          "path": ["api", "admin", "cv", "{{CV_ID}}"]
+        }
+      }
+    }
+  ]
+}

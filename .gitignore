@@ -1,0 +1,50 @@
+# Dependencies
+/node_modules
+/.pnp
+.pnp.*
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/versions
+
+# Next.js
+/.next/
+/out/
+
+# Production
+/build
+
+# Misc
+.DS_Store
+Thumbs.db
+*.pem
+.vscode/
+
+# Debug & Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# Environment files (never commit secrets; keep .env.example tracked)
+.env*
+!.env.example
+
+# Persistent local CV storage (private historical CVs must not be committed)
+/storage/
+
+# Planning prompt & local root CV draft (public CV is tracked in public/resume/)
+MASTER PROMPT.md
+/Sagar_MERN_Stack_CV_*.pdf
+
+# Vercel
+.vercel
+
+# TypeScript
+*.tsbuildinfo
+next-env.d.ts
+
+# Test coverage
+/coverage
