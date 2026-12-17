@@ -1,9 +1,11 @@
 import crypto from "crypto";
 import fs from "fs/promises";
 import path from "path";
-import { del, list, put } from "@vercel/blob";
+import { del, get, put, type PutBlobResult } from "@vercel/blob";
 import type { CvVersionRecord, PublicCvInfo } from "@/types/portfolio";
 import { portfolioData } from "@/data/portfolio";
+
+type BlobAccess = "public" | "private";
 
 interface CvManifest {
   versions: CvVersionRecord[];
@@ -13,6 +15,8 @@ interface CvManifest {
 const MANIFEST_BLOB_PATH = "cv/manifest.json";
 const LOCAL_MANIFEST_NAME = "manifest.json";
 
+let cachedBlobAccess: BlobAccess | null = null;
+
 function getBlobToken(): string | null {
   const token = process.env.BLOB_READ_WRITE_TOKEN?.trim();
   return token && token.length > 0 ? token : null;
@@ -20,6 +24,109 @@ function getBlobToken(): string | null {
 
 function isProductionServerlessWithoutBlob(): boolean {
   return process.env.VERCEL === "1" && !getBlobToken();
+}
+
+function getPreferredBlobAccess(): BlobAccess {
+  const configured = process.env.BLOB_ACCESS?.trim().toLowerCase();
+  if (configured === "public" || configured === "private") {
+    return configured;
+  }
+  return cachedBlobAccess ?? "private";
+}
+
+function getOppositeBlobAccess(access: BlobAccess): BlobAccess {
+  return access === "private" ? "public" : "private";
+}
+
+function isBlobAccessMismatchError(error: unknown): boolean {
+  const message =
+    error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+  return (
+    message.includes("private store") ||
+    message.includes("public store") ||
+    message.includes("public access on a private") ||
+    message.includes("private access on a public") ||
+    (error instanceof Error && error.name === "BlobAccessError")
+  );
+}
+
+async function putBlobWithAutoAccess(
+  pathname: string,
+  body: string | Buffer,
+  options: {
+    token: string;
+    contentType: string;
+    addRandomSuffix: boolean;
+    allowOverwrite?: boolean;
+    cacheControlMaxAge?: number;
+  }
+): Promise<PutBlobResult> {
+  const firstAccess = getPreferredBlobAccess();
+  try {
+    const result = await put(pathname, body, {
+      access: firstAccess,
+      token: options.token,
+      contentType: options.contentType,
+      addRandomSuffix: options.addRandomSuffix,
+      allowOverwrite: options.allowOverwrite,
+      cacheControlMaxAge: options.cacheControlMaxAge,
+    });
+    cachedBlobAccess = firstAccess;
+    return result;
+  } catch (error) {
+    if (!isBlobAccessMismatchError(error)) {
+      throw error;
+    }
+    const fallbackAccess = getOppositeBlobAccess(firstAccess);
+    const result = await put(pathname, body, {
+      access: fallbackAccess,
+      token: options.token,
+      contentType: options.contentType,
+      addRandomSuffix: options.addRandomSuffix,
+      allowOverwrite: options.allowOverwrite,
+      cacheControlMaxAge: options.cacheControlMaxAge,
+    });
+    cachedBlobAccess = fallbackAccess;
+    return result;
+  }
+}
+
+async function getBlobBufferWithAutoAccess(
+  urlOrPathname: string,
+  token: string
+): Promise<Buffer | null> {
+  const firstAccess = getPreferredBlobAccess();
+
+  const fetchWithAccess = async (access: BlobAccess) => {
+    const res = await get(urlOrPathname, {
+      access,
+      useCache: false,
+      token,
+    });
+    if (!res || res.statusCode !== 200 || !res.stream) {
+      return null;
+    }
+    const arrayBuf = await new Response(res.stream).arrayBuffer();
+    return Buffer.from(arrayBuf);
+  };
+
+  try {
+    const buf = await fetchWithAccess(firstAccess);
+    if (buf !== null) {
+      cachedBlobAccess = firstAccess;
+    }
+    return buf;
+  } catch (error) {
+    if (!isBlobAccessMismatchError(error)) {
+      throw error;
+    }
+    const fallbackAccess = getOppositeBlobAccess(firstAccess);
+    const buf = await fetchWithAccess(fallbackAccess);
+    if (buf !== null) {
+      cachedBlobAccess = fallbackAccess;
+    }
+    return buf;
+  }
 }
 
 export function getLocalStorageDir(): string {
@@ -70,20 +177,10 @@ async function writeLocalManifest(
 }
 
 async function readBlobManifest(token: string): Promise<CvManifest | null> {
-  const result = await list({ prefix: MANIFEST_BLOB_PATH, limit: 5, token });
-  const manifestBlob = result.blobs.find((b) => b.pathname === MANIFEST_BLOB_PATH);
-  if (!manifestBlob) return null;
+  const buffer = await getBlobBufferWithAutoAccess(MANIFEST_BLOB_PATH, token);
+  if (!buffer) return null;
 
-  const cacheBuster = manifestBlob.uploadedAt
-    ? `?v=${new Date(manifestBlob.uploadedAt).getTime()}`
-    : `?v=${Date.now()}`;
-  const response = await fetch(`${manifestBlob.url}${cacheBuster}`, {
-    cache: "no-store",
-  });
-  if (!response.ok) {
-    throw new Error(`Failed to fetch CV manifest (${response.status})`);
-  }
-  const parsed = (await response.json()) as CvManifest;
+  const parsed = JSON.parse(buffer.toString("utf8")) as CvManifest;
   return Array.isArray(parsed.versions) ? parsed : null;
 }
 
@@ -91,22 +188,17 @@ async function writeBlobManifest(
   token: string,
   manifest: CvManifest
 ): Promise<void> {
-  // Delete old manifest blob before writing updated version to ensure clean state
-  const existing = await list({ prefix: MANIFEST_BLOB_PATH, limit: 5, token });
-  const oldUrls = existing.blobs
-    .filter((b) => b.pathname === MANIFEST_BLOB_PATH)
-    .map((b) => b.url);
-  if (oldUrls.length > 0) {
-    await del(oldUrls, { token });
-  }
-
-  await put(MANIFEST_BLOB_PATH, JSON.stringify(manifest, null, 2), {
-    access: "public",
-    addRandomSuffix: false,
-    contentType: "application/json",
-    cacheControlMaxAge: 0,
-    token,
-  });
+  await putBlobWithAutoAccess(
+    MANIFEST_BLOB_PATH,
+    JSON.stringify(manifest, null, 2),
+    {
+      token,
+      addRandomSuffix: false,
+      allowOverwrite: true,
+      contentType: "application/json",
+      cacheControlMaxAge: 60,
+    }
+  );
 }
 
 /**
@@ -128,12 +220,15 @@ async function ensureManifestInitialized(): Promise<CvManifest> {
     }
 
     const seededFilename = portfolioData.resume.fallbackFilename;
-    const blob = await put(`cv/files/${seededFilename}`, fallbackFile.buffer, {
-      access: "public",
-      addRandomSuffix: true,
-      contentType: "application/pdf",
-      token: blobToken,
-    });
+    const blob = await putBlobWithAutoAccess(
+      `cv/files/${seededFilename}`,
+      fallbackFile.buffer,
+      {
+        token: blobToken,
+        addRandomSuffix: true,
+        contentType: "application/pdf",
+      }
+    );
 
     const record: CvVersionRecord = {
       id: crypto.randomUUID(),
@@ -278,14 +373,20 @@ export async function getPublishedCvFile(): Promise<{
     }
 
     if (published.storageProvider === "vercel-blob") {
-      const response = await fetch(published.storageKey, { cache: "no-store" });
-      if (!response.ok) {
-        throw new Error(`Blob download failed (${response.status})`);
+      const blobToken = getBlobToken();
+      if (!blobToken) {
+        throw new Error("BLOB_READ_WRITE_TOKEN missing during download");
       }
-      const arrayBuf = await response.arrayBuffer();
+      const buffer = await getBlobBufferWithAutoAccess(
+        published.storageKey,
+        blobToken
+      );
+      if (!buffer) {
+        throw new Error("Published CV blob object not found in store");
+      }
       return {
         filename: published.filename,
-        buffer: Buffer.from(arrayBuf),
+        buffer,
       };
     }
 
@@ -372,12 +473,15 @@ export async function uploadAndStoreCv(params: {
   let storageKey = "";
 
   if (blobToken) {
-    const blob = await put(`cv/files/${params.filename}`, params.buffer, {
-      access: "public",
-      addRandomSuffix: true,
-      contentType: "application/pdf",
-      token: blobToken,
-    });
+    const blob = await putBlobWithAutoAccess(
+      `cv/files/${params.filename}`,
+      params.buffer,
+      {
+        token: blobToken,
+        addRandomSuffix: true,
+        contentType: "application/pdf",
+      }
+    );
     storageProvider = "vercel-blob";
     storageKey = blob.url;
   } else {
