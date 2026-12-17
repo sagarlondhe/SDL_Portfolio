@@ -74,7 +74,12 @@ async function readBlobManifest(token: string): Promise<CvManifest | null> {
   const manifestBlob = result.blobs.find((b) => b.pathname === MANIFEST_BLOB_PATH);
   if (!manifestBlob) return null;
 
-  const response = await fetch(manifestBlob.url, { cache: "no-store" });
+  const cacheBuster = manifestBlob.uploadedAt
+    ? `?v=${new Date(manifestBlob.uploadedAt).getTime()}`
+    : `?v=${Date.now()}`;
+  const response = await fetch(`${manifestBlob.url}${cacheBuster}`, {
+    cache: "no-store",
+  });
   if (!response.ok) {
     throw new Error(`Failed to fetch CV manifest (${response.status})`);
   }
